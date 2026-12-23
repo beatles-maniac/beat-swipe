@@ -1,0 +1,121 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Todas dos Beatles</title>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f2c230;--fg:#1d1a33;--card:#fff8e4;--no:#c23b2b;--yes:#17706a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#17152b;--fg:#f7ecc9;--card:#262343;--no:#ff8a75;--yes:#6fd6c6;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px Figtree,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:420px;margin:auto;padding:14px}
+h1,h2{font-family:'Young Serif',Georgia,serif;font-weight:400;margin:6px 0}h1{font-size:28px}h2{font-size:22px}
+select,button,input,.btn{font:inherit;color:var(--fg);background:var(--card);border:2px solid var(--fg);border-radius:8px;padding:10px;text-decoration:none;text-align:center;cursor:pointer}
+.row{display:flex;gap:8px;margin:10px 0}.row>*{flex:1;min-width:0}
+progress{width:100%;accent-color:var(--yes)}
+#card{background:var(--card);border:2px solid var(--fg);border-radius:6px;padding:14px;touch-action:pan-y;user-select:none;cursor:grab}
+#card img{width:100%;aspect-ratio:1;object-fit:cover;pointer-events:none;display:block}
+#card p{margin:4px 0}
+#stamp{min-height:24px;font-weight:700;text-align:center}
+#video{aspect-ratio:16/9;width:100%}#video iframe{width:100%;height:100%;border:0}
+li{display:flex;gap:8px;align-items:center;margin:6px 0}ul{padding:0}li span{flex:1}li button{padding:4px 8px}
+</style></head><body><main>
+<h1>Todas dos Beatles</h1>
+<div id="count"></div><progress id="bar" max="213"></progress>
+<div class="row"><select id="album" aria-label="Álbum"></select><select id="sort" aria-label="Ordem">
+<option value="album">Ordem dos discos</option><option value="az">A–Z</option><option value="old">Mais antigas</option><option value="new">Mais novas</option><option value="rand">Aleatória</option></select></div>
+
+<section id="deck">
+<div id="stamp" aria-live="polite"></div><div id="card"></div>
+<div class="row"><button id="left">← Já toquei</button><button id="right">Nunca toquei →</button></div>
+<div class="row"><button id="undo">Desfazer</button><button id="listBtn">Minhas músicas</button></div>
+</section>
+
+<section id="player" hidden>
+<h2 id="pt"></h2><div id="video"></div>
+<p>Quando o vídeo acabar, a cifra abre sozinha.</p>
+<div class="row"><a class="btn" id="cifra" target="_blank" rel="noopener">Abrir cifra</a><a class="btn" id="yt" target="_blank" rel="noopener">Ver no YouTube</a></div>
+<div class="row"><button id="played">Toquei!</button><button id="later">Deixar pra depois</button></div>
+<p>Cifra não abriu certo? <a id="find" target="_blank" rel="noopener" style="color:inherit">Procurar no Google</a></p>
+<div class="row"><input id="fix" placeholder="Cole o link certo"><button id="save" style="flex:0 0 auto">Salvar link</button></div>
+</section>
+
+<section id="list" hidden>
+<div class="row"><button id="back">Voltar</button><select id="filter" aria-label="Filtro"><option value="learn">Pra aprender</option><option value="done">Já toquei</option><option value="none">Sem swipe</option></select></div>
+<ul id="items"></ul>
+<div class="row"><button id="exp">Exportar progresso</button><label class="btn">Importar<input type="file" id="imp" accept=".json" hidden></label></div>
+</section>
+</main>
+<script src="musicas.js"></script>
+<script>
+const $=id=>document.getElementById(id),KEY='beatles-swipe-v1';
+let st={marks:{},links:{},hist:[],album:'',sort:'album'};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const byId=Object.fromEntries(MUSICAS.map(m=>[m.id,m]));
+const link=m=>st.links[m.id]||m.cc;
+let queue=[],cur,player,opened;
+$('album').add(new Option('Todos os discos',''));
+ALBUNS.forEach(([id,n,y])=>$('album').add(new Option(id==='past-masters'?'Singles e EPs (Past Masters)':`${n} (${y})`,id)));
+$('album').value=st.album;$('sort').value=st.sort;
+const pool=()=>MUSICAS.filter(m=>!st.album||st.album in m.al);
+function build(){
+ const k=m=>m.al[st.album||m.p];
+ queue=pool().sort((a,b)=>st.sort==='az'?a.t.localeCompare(b.t):st.sort==='old'?a.y-b.y||k(a)-k(b):st.sort==='new'?b.y-a.y||k(a)-k(b):k(a)-k(b));
+ if(st.sort==='rand')for(let i=queue.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[queue[i],queue[j]]=[queue[j],queue[i]]}
+ render();
+}
+function img(m){const i=new Image();i.alt='Capa de '+m.r;i.onerror=()=>{i.onerror=null;i.src=`https://i.ytimg.com/vi/${m.v}/hqdefault.jpg`};i.src=m.c;return i}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function render(){
+ const done=Object.values(st.marks).filter(v=>v==='done').length;
+ $('count').textContent=`${done} de ${MUSICAS.length} tocadas`;$('bar').value=done;
+ cur=queue.find(m=>!st.marks[m.id]);
+ const c=$('card');c.style.transform='';$('stamp').textContent='';
+ if(cur)c.replaceChildren(img(cur),el('h2',cur.t),el('p',cur.r),el('p',String(cur.y)));
+ else c.replaceChildren(el('h2','Acabaram as músicas daqui'),el('p','Escolha outro disco ou veja sua lista “Pra aprender”.'));
+ $('left').disabled=$('right').disabled=!cur;$('undo').disabled=!st.hist.length;
+}
+function show(s){['deck','player','list'].forEach(x=>$(x).hidden=x!==s);if(s!=='player'&&player){player.destroy();player=null;$('video').replaceChildren()}}
+function swipe(dir){
+ if(!cur)return;const m=cur;
+ st.hist.push([m.id,st.marks[m.id]||'']);st.marks[m.id]=dir<0?'done':'learn';save();render();
+ if(dir>0)open_(m);
+}
+function open_(m){
+ show('player');opened=m;
+ $('pt').textContent=m.t;$('cifra').href=link(m);$('yt').href='https://youtu.be/'+m.v;$('fix').value='';
+ $('find').href='https://www.google.com/search?q='+encodeURIComponent(`site:cifraclub.com.br the beatles ${m.t}`);
+ if(player){player.destroy();player=null}
+ const box=document.createElement('div');$('video').replaceChildren(box);
+ if(window.YT&&YT.Player)player=new YT.Player(box,{videoId:m.v,playerVars:{autoplay:1,playsinline:1,rel:0},events:{onStateChange:e=>{if(e.data===0)goCifra()}}});
+ else box.textContent='O player não carregou. Use “Ver no YouTube”.';
+ scrollTo(0,0);
+}
+function goCifra(){const u=link(opened),w=window.open(u,'_blank');if(w)w.opener=null;else location.href=u}
+let x0=null,dx=0;const c=$('card');
+c.onpointerdown=e=>{if(cur){x0=e.clientX;dx=0;c.setPointerCapture(e.pointerId)}};
+c.onpointermove=e=>{if(x0===null)return;dx=e.clientX-x0;c.style.transform=`translateX(${dx}px) rotate(${dx/22}deg)`;$('stamp').textContent=dx<-40?'Já toquei':dx>40?'Nunca toquei':''};
+c.onpointerup=()=>{if(x0===null)return;x0=null;if(Math.abs(dx)>90)swipe(Math.sign(dx));else render()};
+c.onpointercancel=()=>{x0=null;render()};
+$('left').onclick=()=>swipe(-1);$('right').onclick=()=>swipe(1);
+addEventListener('keydown',e=>{if($('deck').hidden||e.target.matches('select,input'))return;if(e.key==='ArrowLeft')swipe(-1);if(e.key==='ArrowRight')swipe(1)});
+$('undo').onclick=()=>{const [id,v]=st.hist.pop();v?st.marks[id]=v:delete st.marks[id];save();build();const m=byId[id];queue=[m,...queue.filter(x=>x!==m)];render()};
+$('album').onchange=$('sort').onchange=()=>{st.album=$('album').value;st.sort=$('sort').value;save();build();if(!$('list').hidden)list()};
+$('played').onclick=()=>{st.marks[opened.id]='done';save();show('deck');render()};
+$('later').onclick=()=>{show('deck');render()};
+$('save').onclick=()=>{const u=$('fix').value.trim();if(!/^https:\/\/(www\.)?cifraclub\.com(\.br)?\//.test(u)){$('fix').value='';$('fix').placeholder='Precisa ser um link do Cifra Club';return}st.links[opened.id]=u;save();$('cifra').href=u;$('fix').value='';$('fix').placeholder='Link salvo'};
+function list(){
+ const f=$('filter').value,rows=pool().filter(m=>(st.marks[m.id]||'none')===f).sort((a,b)=>a.t.localeCompare(b.t));
+ $('items').replaceChildren(...rows.map(m=>{const li=el('li',''),play=el('button','Ouvir'),rm=el('button',f==='done'?'Desmarcar':'Toquei');
+  play.onclick=()=>open_(m);rm.onclick=()=>{f==='done'?delete st.marks[m.id]:st.marks[m.id]='done';save();render();list()};
+  li.append(el('span',m.t),play,rm);return li}));
+ if(!rows.length)$('items').append(el('li','Nada aqui ainda.'));
+}
+$('listBtn').onclick=()=>{show('list');list()};$('back').onclick=()=>{show('deck');render()};$('filter').onchange=list;
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(st)],{type:'application/json'}));a.download='beatles-progresso.json';a.click()};
+$('imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!d.marks)throw 0;Object.assign(st,d);save();build();list()}catch(err){alert('Arquivo de progresso inválido.')}};
+build();
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>
